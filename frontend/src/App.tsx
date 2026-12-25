@@ -1,9 +1,10 @@
 import { Link, Route, Routes } from "react-router";
 import { AppShell } from "./components/AppShell";
 import { EmptyState } from "./components/ui";
+import AssignmentFormPage from "./features/assignments/AssignmentFormPage";
 import AssignmentPage from "./features/assignments/AssignmentPage";
 import AuthPage from "./features/auth/AuthPage";
-import { GuestOnly, RequireAuth } from "./features/auth/guards";
+import { GuestOnly, RequireAuth, RequireStaff } from "./features/auth/guards";
 import CoursePage from "./features/courses/CoursePage";
 import DashboardPage from "./features/dashboard/DashboardPage";
 
@@ -39,6 +40,10 @@ export default function App() {
           <Route path="/" element={<DashboardPage />} />
           <Route path="/courses/:courseId" element={<CoursePage />} />
           <Route path="/assignments/:assignmentId" element={<AssignmentPage />} />
+          <Route element={<RequireStaff />}>
+            <Route path="/courses/:courseId/assignments/new" element={<AssignmentFormPage />} />
+            <Route path="/assignments/:assignmentId/edit" element={<AssignmentFormPage />} />
+          </Route>
         </Route>
       </Route>
       <Route path="*" element={<NotFoundPage />} />

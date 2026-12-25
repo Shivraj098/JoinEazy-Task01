@@ -20,3 +20,9 @@ export function GuestOnly() {
   if (loading) return <Checking />;
   return user ? <Navigate to="/" replace /> : <Outlet />;
 }
+
+/** Keeps students out of authoring screens. The API enforces this independently. */
+export function RequireStaff() {
+  const { user } = useAuth();
+  return user && user.role !== "STUDENT" ? <Outlet /> : <Navigate to="/" replace />;
+}
