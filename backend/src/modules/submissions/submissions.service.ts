@@ -1,149 +1,99 @@
-import type { Prisma } from "../../generated/prisma/client.js";
 import { prisma } from "../../lib/prisma.js";
 import { AppError } from "../../utils/app-error.js";
-import {
-  getStudentAssignment,
-  listStudentAssignments,
-} from "../assignments/assignments.service.js";
-import { getGroupAssignmentProgressForAssignments } from "./progress.service.js";
+import { isPrismaCode } from "../../utils/prisma-errors.js";
+import { assignmentNotFound } from "../assignments/assignment-errors.js";
 
-function isPrismaCode(error: unknown, code: string): boolean {
-  return typeof error === "object" && error !== null && "code" in error && error.code === code;
-}
+const submissionSelect = {
+  id: true,
+  assignmentId: true,
+  studentId: true,
+  groupId: true,
+  acknowledgedAt: true,
+  acknowledgedBy: { select: { id: true, name: true } },
+} as const;
 
-function eligibleAssignmentWhere(groupId: string): Prisma.AssignmentWhereInput {
-  return {
-    OR: [
-      { targetType: "ALL_STUDENTS" },
-      { targetType: "SELECTED_GROUPS", groups: { some: { groupId } } },
-    ],
-  };
-}
-
-export async function confirmAssignmentSubmission(assignmentId: string, studentId: string) {
-  try {
-    return await prisma.$transaction(
+/**
+ * Records that the work was submitted. For group work only the leader may call
+ * this, and the single record applies to every member. Repeating it is harmless.
+ */
+export async function acknowledgeSubmission(assignmentId: string, userId: string) {
+  const attempt = () =>
+    prisma.$transaction(
       async (tx) => {
-        const membership = await tx.groupMembership.findUnique({
-          where: { studentId },
-          select: { groupId: true },
-        });
-        if (!membership) {
-          throw new AppError(
-            409,
-            "GROUP_REQUIRED",
-            "Create or join a group before confirming its submission.",
-          );
-        }
-
         const assignment = await tx.assignment.findFirst({
-          where: { id: assignmentId, ...eligibleAssignmentWhere(membership.groupId) },
-          select: { id: true, dueAt: true },
+          where: { id: assignmentId, course: { enrollments: { some: { studentId: userId } } } },
+          select: {
+            courseId: true,
+            submissionType: true,
+            targetType: true,
+            groups: { select: { groupId: true } },
+          },
         });
-        if (!assignment) {
-          throw new AppError(
-            404,
-            "ASSIGNMENT_NOT_FOUND",
-            "The assignment is not available to your group.",
-          );
+        if (!assignment) throw assignmentNotFound();
+
+        const membership = await tx.groupMembership.findUnique({
+          where: {
+            courseId_studentId: { courseId: assignment.courseId, studentId: userId },
+          },
+          select: { group: { select: { id: true, leaderId: true } } },
+        });
+        const group = membership?.group ?? null;
+
+        if (
+          assignment.targetType === "SELECTED_GROUPS" &&
+          !assignment.groups.some((entry) => entry.groupId === group?.id)
+        ) {
+          throw assignmentNotFound();
         }
 
-        const existing = await tx.submissionConfirmation.findUnique({
-          where: { assignmentId_studentId: { assignmentId, studentId } },
-        });
-        if (existing) {
-          const [groupProgress] = await getGroupAssignmentProgressForAssignments(
-            tx,
-            membership.groupId,
-            [assignment],
-          );
-          return { confirmation: existing, alreadyConfirmed: true, groupProgress };
+        let recipient: { studentId: string } | { groupId: string };
+        if (assignment.submissionType === "GROUP") {
+          if (!group) {
+            throw new AppError(
+              409,
+              "GROUP_REQUIRED",
+              "Create or join a group in this course first.",
+            );
+          }
+          if (group.leaderId !== userId) {
+            throw new AppError(
+              403,
+              "GROUP_LEADER_REQUIRED",
+              "Only your group leader can acknowledge this submission.",
+            );
+          }
+          recipient = { groupId: group.id };
+        } else {
+          recipient = { studentId: userId };
         }
 
-        const confirmation = await tx.submissionConfirmation.create({
-          data: { assignmentId, studentId, groupId: membership.groupId },
+        const existing = await tx.assignmentSubmission.findFirst({
+          where: { assignmentId, ...recipient },
+          select: submissionSelect,
         });
-        const [groupProgress] = await getGroupAssignmentProgressForAssignments(
-          tx,
-          membership.groupId,
-          [assignment],
-        );
-        return { confirmation, alreadyConfirmed: false, groupProgress };
+        if (existing) return { submission: existing, alreadyAcknowledged: true };
+
+        const submission = await tx.assignmentSubmission.create({
+          data: { assignmentId, acknowledgedById: userId, ...recipient },
+          select: submissionSelect,
+        });
+        return { submission, alreadyAcknowledged: false };
       },
       { isolationLevel: "Serializable" },
     );
+
+  const isRace = (error: unknown) => isPrismaCode(error, "P2002") || isPrismaCode(error, "P2034");
+
+  try {
+    return await attempt();
   } catch (error) {
-    if (isPrismaCode(error, "P2002") || isPrismaCode(error, "P2034")) {
-      // A concurrent retry may have created the unique confirmation first. Treat
-      // that case as an idempotent success; otherwise ask the client to retry.
-      const existing = await prisma.submissionConfirmation.findUnique({
-        where: { assignmentId_studentId: { assignmentId, studentId } },
-      });
-      if (existing) {
-        const assignment = await prisma.assignment.findUnique({
-          where: { id: assignmentId },
-          select: { id: true, dueAt: true },
-        });
-        if (assignment) {
-          const [groupProgress] = await getGroupAssignmentProgressForAssignments(
-            prisma,
-            existing.groupId,
-            [assignment],
-          );
-          return { confirmation: existing, alreadyConfirmed: true, groupProgress };
-        }
-      }
-      if (isPrismaCode(error, "P2034")) {
-        throw new AppError(
-          409,
-          "CONFIRMATION_RETRY",
-          "The confirmation changed concurrently. Please try again.",
-        );
-      }
-    }
-    throw error;
+    if (!isRace(error)) throw error;
   }
-}
-
-export async function listStudentAssignmentsWithProgress(studentId: string) {
-  const { assignments, groupId } = await listStudentAssignments(studentId);
-  if (!groupId) {
-    return {
-      assignments: assignments.map((assignment) => ({
-        ...assignment,
-        groupProgress: null,
-        currentUserConfirmed: false,
-      })),
-      groupId,
-    };
+  // A concurrent request won. Running again finds its record.
+  try {
+    return await attempt();
+  } catch (error) {
+    if (!isRace(error)) throw error;
+    throw new AppError(409, "ACKNOWLEDGE_RETRY", "Please try again.");
   }
-  const progress = await getGroupAssignmentProgressForAssignments(prisma, groupId, assignments);
-  const progressByAssignment = new Map(progress.map((item) => [item.assignmentId, item]));
-  return {
-    assignments: assignments.map((assignment) => {
-      const groupProgress = progressByAssignment.get(assignment.id) ?? null;
-      return {
-        ...assignment,
-        groupProgress,
-        currentUserConfirmed:
-          groupProgress?.members.find((member) => member.id === studentId)?.isConfirmed ?? false,
-      };
-    }),
-    groupId,
-  };
-}
-
-export async function getStudentAssignmentWithProgress(assignmentId: string, studentId: string) {
-  const { assignment, groupId } = await getStudentAssignment(assignmentId, studentId);
-  if (!groupId) return { assignment, groupId, groupProgress: null, currentUserConfirmed: false };
-  const [groupProgress] = await getGroupAssignmentProgressForAssignments(prisma, groupId, [
-    assignment,
-  ]);
-  return {
-    assignment,
-    groupId,
-    groupProgress: groupProgress ?? null,
-    currentUserConfirmed:
-      groupProgress?.members.find((member) => member.id === studentId)?.isConfirmed ?? false,
-  };
 }

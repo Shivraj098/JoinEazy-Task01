@@ -9,19 +9,26 @@ datasource db {
 
 enum Role {
   STUDENT
+  PROFESSOR
   ADMIN
 }
 
+// Who within the course receives an assignment.
 enum AssignmentTarget {
   ALL_STUDENTS
   SELECTED_GROUPS
+}
+
+enum SubmissionType {
+  INDIVIDUAL
+  GROUP
 }
 
 model User {
   id           String   @id @default(uuid()) @db.Uuid
   name         String   @db.VarChar(100)
   email        String   @unique @db.VarChar(254)
-  // Official institution-issued ID. Required for students, null for admins.
+  // Official institution-issued ID. Required for students, null for staff.
   // Stored trimmed and uppercased so uniqueness and search are consistent.
   studentId    String?  @unique @map("student_id") @db.VarChar(64)
   passwordHash String   @map("password_hash")
@@ -29,19 +36,58 @@ model User {
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  ledGroup           Group?
-  membership         GroupMembership?
+  ledGroups          Group[]
+  memberships        GroupMembership[]
+  submissions        AssignmentSubmission[]   @relation("SubmissionStudent")
+  acknowledgments    AssignmentSubmission[]   @relation("SubmissionActor")
   createdAssignments Assignment[]
   confirmations      SubmissionConfirmation[]
+  taughtCourses      Course[]
+  enrollments        CourseEnrollment[]
 
   @@map("users")
+}
+
+model Course {
+  id          String   @id @default(uuid()) @db.Uuid
+  code        String   @db.VarChar(20)
+  title       String   @db.VarChar(120)
+  description String   @default("") @db.VarChar(2000)
+  // Students type this to enroll. Only course staff can read it.
+  joinCode    String   @unique @map("join_code") @db.VarChar(12)
+  professorId String   @map("professor_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  professor   User               @relation(fields: [professorId], references: [id], onDelete: Restrict)
+  enrollments CourseEnrollment[]
+  groups      Group[]
+  assignments Assignment[]
+
+  @@unique([professorId, code])
+  @@map("courses")
+}
+
+model CourseEnrollment {
+  courseId   String   @map("course_id") @db.Uuid
+  studentId  String   @map("student_id") @db.Uuid
+  enrolledAt DateTime @default(now()) @map("enrolled_at") @db.Timestamptz(3)
+
+  course  Course @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  student User   @relation(fields: [studentId], references: [id], onDelete: Restrict)
+
+  membership GroupMembership?
+
+  @@id([courseId, studentId])
+  @@index([studentId])
+  @@map("course_enrollments")
 }
 
 model Group {
   id        String   @id @default(uuid()) @db.Uuid
   name      String   @db.VarChar(60)
-  // Unique: a user can lead at most one group.
-  leaderId  String   @unique @map("leader_id") @db.Uuid
+  leaderId  String   @map("leader_id") @db.Uuid
+  courseId  String   @map("course_id") @db.Uuid
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -49,20 +95,29 @@ model Group {
   members       GroupMembership[]
   assignments   AssignmentGroup[]
   confirmations SubmissionConfirmation[]
+  course        Course                   @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  submissions   AssignmentSubmission[]
 
+  // Lets a membership's foreign key guarantee that its course matches its group's.
+  @@unique([id, courseId])
+  // A student leads at most one group per course.
+  @@unique([courseId, leaderId])
   @@map("groups")
 }
 
 model GroupMembership {
   id        String   @id @default(uuid()) @db.Uuid
   groupId   String   @map("group_id") @db.Uuid
-  // Unique: a student belongs to at most one group.
-  studentId String   @unique @map("student_id") @db.Uuid
+  courseId  String   @map("course_id") @db.Uuid
+  studentId String   @map("student_id") @db.Uuid
   joinedAt  DateTime @default(now()) @map("joined_at") @db.Timestamptz(3)
 
-  group   Group @relation(fields: [groupId], references: [id], onDelete: Restrict)
-  student User  @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  group      Group            @relation(fields: [groupId, courseId], references: [id, courseId], onDelete: Restrict)
+  student    User             @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  enrollment CourseEnrollment @relation(fields: [courseId, studentId], references: [courseId, studentId], onDelete: Restrict)
 
+  // One group per student in each course; only enrolled students can be members.
+  @@unique([courseId, studentId])
   @@index([groupId])
   @@map("group_memberships")
 }
@@ -75,13 +130,18 @@ model Assignment {
   oneDriveUrl String           @map("one_drive_url")
   targetType  AssignmentTarget @default(ALL_STUDENTS) @map("target_type")
   createdById String           @map("created_by_id") @db.Uuid
+  courseId    String           @map("course_id") @db.Uuid
+  submissionType SubmissionType @default(INDIVIDUAL) @map("submission_type")
   createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt   DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   createdBy     User                     @relation(fields: [createdById], references: [id], onDelete: Restrict)
   groups        AssignmentGroup[]
   confirmations SubmissionConfirmation[]
+  course        Course                   @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  submissions   AssignmentSubmission[]
 
+  @@index([courseId])
   @@index([dueAt])
   @@index([createdById])
   @@map("assignments")
@@ -103,6 +163,31 @@ model AssignmentGroup {
   @@map("assignment_groups")
 }
 
+// One acknowledged submission. It belongs to a student (individual work) or a
+// group (group work), never both; a CHECK constraint in the migration enforces it.
+model AssignmentSubmission {
+  id               String   @id @default(uuid()) @db.Uuid
+  assignmentId     String   @map("assignment_id") @db.Uuid
+  studentId        String?  @map("student_id") @db.Uuid
+  groupId          String?  @map("group_id") @db.Uuid
+  // The student, or the group leader who acted for the group.
+  acknowledgedById String   @map("acknowledged_by_id") @db.Uuid
+  acknowledgedAt   DateTime @default(now()) @map("acknowledged_at") @db.Timestamptz(3)
+
+  assignment     Assignment @relation(fields: [assignmentId], references: [id], onDelete: Restrict)
+  student        User?      @relation("SubmissionStudent", fields: [studentId], references: [id], onDelete: Restrict)
+  group          Group?     @relation(fields: [groupId], references: [id], onDelete: Restrict)
+  acknowledgedBy User       @relation("SubmissionActor", fields: [acknowledgedById], references: [id], onDelete: Restrict)
+
+  @@unique([assignmentId, studentId])
+  @@unique([assignmentId, groupId])
+  @@index([studentId])
+  @@index([groupId])
+  @@map("assignment_submissions")
+}
+
+// Round 1 per-member confirmations. Kept read-only as the historical record; the
+// application no longer writes to it.
 model SubmissionConfirmation {
   id           String   @id @default(uuid()) @db.Uuid
   assignmentId String   @map("assignment_id") @db.Uuid

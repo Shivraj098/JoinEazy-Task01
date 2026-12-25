@@ -6,6 +6,7 @@ const valid = {
   description: "Design and document a normalized relational schema.",
   dueAt: "2026-11-24T10:00:00.000Z",
   oneDriveUrl: "https://1drv.ms/f/example",
+  submissionType: "INDIVIDUAL" as const,
   targetType: "ALL_STUDENTS" as const,
   groupIds: [],
 };

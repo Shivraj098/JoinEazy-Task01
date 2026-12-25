@@ -1,64 +1,73 @@
 import { Router } from "express";
 import { authenticate } from "../../middleware/authenticate.js";
 import { authorizeRole } from "../../middleware/authorize-role.js";
-import { parseInput } from "../../utils/validate.js";
 import { requireAuthenticatedUser } from "../../utils/require-authenticated-user.js";
+import { parseInput } from "../../utils/validate.js";
+import { courseIdParamsSchema } from "../courses/courses.schemas.js";
+import { acknowledgeSubmission } from "../submissions/submissions.service.js";
 import {
   assignmentIdParamsSchema,
   createAssignmentSchema,
+  submissionsQuerySchema,
   updateAssignmentSchema,
 } from "./assignments.schemas.js";
 import {
   createAssignment,
-  getAdminAssignment,
-  listAdminAssignments,
-  listGroupsForAssignmentTargeting,
+  getAssignment,
+  getSubmissions,
+  listCourseAssignments,
   updateAssignment,
 } from "./assignments.service.js";
-import {
-  getStudentAssignmentWithProgress,
-  listStudentAssignmentsWithProgress,
-} from "../submissions/submissions.service.js";
 
-export const assignmentsRouter = Router();
-assignmentsRouter.use(authenticate, authorizeRole("STUDENT"));
-assignmentsRouter.get("/", async (req, res) => {
-  const user = requireAuthenticatedUser(req);
-  const result = await listStudentAssignmentsWithProgress(user.id);
-  res.json({ data: result });
-});
-assignmentsRouter.get("/:assignmentId", async (req, res) => {
-  const user = requireAuthenticatedUser(req);
-  const { assignmentId } = parseInput(assignmentIdParamsSchema, req.params);
-  const result = await getStudentAssignmentWithProgress(assignmentId, user.id);
-  res.json({ data: result });
-});
+const staffOnly = authorizeRole("PROFESSOR", "ADMIN");
 
-export const adminRouter = Router();
-adminRouter.use(authenticate, authorizeRole("ADMIN"));
-adminRouter.get("/groups", async (_req, res) => {
-  const groups = await listGroupsForAssignmentTargeting();
-  res.json({ data: { groups } });
-});
-adminRouter.get("/assignments", async (_req, res) => {
-  const assignments = await listAdminAssignments();
+/** Mounted under /api/courses. */
+export const courseAssignmentsRouter = Router();
+
+courseAssignmentsRouter.get("/:courseId/assignments", authenticate, async (req, res) => {
+  const { courseId } = parseInput(courseIdParamsSchema, req.params);
+  const assignments = await listCourseAssignments(requireAuthenticatedUser(req), courseId);
   res.json({ data: { assignments } });
 });
-adminRouter.get("/assignments/:assignmentId", async (req, res) => {
+
+courseAssignmentsRouter.post(
+  "/:courseId/assignments",
+  authenticate,
+  staffOnly,
+  async (req, res) => {
+    const user = requireAuthenticatedUser(req);
+    const { courseId } = parseInput(courseIdParamsSchema, req.params);
+    const input = parseInput(createAssignmentSchema, req.body);
+    const assignment = await createAssignment(user, courseId, input);
+    res.status(201).json({ data: { assignment } });
+  },
+);
+
+export const assignmentsRouter = Router();
+assignmentsRouter.use(authenticate);
+
+assignmentsRouter.get("/:assignmentId", async (req, res) => {
   const { assignmentId } = parseInput(assignmentIdParamsSchema, req.params);
-  const assignment = await getAdminAssignment(assignmentId);
-  res.json({ data: { assignment } });
+  res.json({ data: await getAssignment(requireAuthenticatedUser(req), assignmentId) });
 });
-adminRouter.post("/assignments", async (req, res) => {
+
+assignmentsRouter.patch("/:assignmentId", staffOnly, async (req, res) => {
   const user = requireAuthenticatedUser(req);
-  const assignment = await createAssignment(parseInput(createAssignmentSchema, req.body), user.id);
-  res.status(201).json({ data: { assignment } });
-});
-adminRouter.patch("/assignments/:assignmentId", async (req, res) => {
   const { assignmentId } = parseInput(assignmentIdParamsSchema, req.params);
-  const assignment = await updateAssignment(
-    assignmentId,
-    parseInput(updateAssignmentSchema, req.body),
-  );
-  res.json({ data: { assignment } });
+  const input = parseInput(updateAssignmentSchema, req.body);
+  res.json({ data: { assignment: await updateAssignment(user, assignmentId, input) } });
+});
+
+assignmentsRouter.get("/:assignmentId/submissions", staffOnly, async (req, res) => {
+  const user = requireAuthenticatedUser(req);
+  const { assignmentId } = parseInput(assignmentIdParamsSchema, req.params);
+  const { status } = parseInput(submissionsQuerySchema, { status: req.query.status });
+  res.json({ data: await getSubmissions(user, assignmentId, status) });
+});
+
+assignmentsRouter.post("/:assignmentId/acknowledge", authorizeRole("STUDENT"), async (req, res) => {
+  const user = requireAuthenticatedUser(req);
+  const { assignmentId } = parseInput(assignmentIdParamsSchema, req.params);
+  const result = await acknowledgeSubmission(assignmentId, user.id);
+  res.status(result.alreadyAcknowledged ? 200 : 201).json({ data: result });
 });

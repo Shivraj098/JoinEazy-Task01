@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { SUBMISSION_STATUSES } from "../submissions/status.js";
 
 const assignmentFields = {
   title: z.string().trim().min(3, "Title must be at least 3 characters").max(150),
@@ -11,6 +12,7 @@ const assignmentFields = {
       return false;
     }
   }, "The submission link must use HTTPS"),
+  submissionType: z.enum(["INDIVIDUAL", "GROUP"]),
   targetType: z.enum(["ALL_STUDENTS", "SELECTED_GROUPS"]),
   groupIds: z.array(z.string().uuid()).max(100).default([]),
 };
@@ -26,7 +28,7 @@ function validateTargets(
     ctx.addIssue({
       code: "custom",
       path: ["groupIds"],
-      message: "All-student assignments cannot specify individual groups.",
+      message: "Whole-course assignments cannot specify individual groups.",
     });
   }
   if (new Set(value.groupIds).size !== value.groupIds.length) {
@@ -43,3 +45,6 @@ export const updateAssignmentSchema = z.strictObject(assignmentFields).superRefi
 export const assignmentIdParamsSchema = z.strictObject({ assignmentId: z.string().uuid() });
 
 export type AssignmentInput = z.output<typeof createAssignmentSchema>;
+export const submissionsQuerySchema = z.strictObject({
+  status: z.enum(SUBMISSION_STATUSES).optional(),
+});
