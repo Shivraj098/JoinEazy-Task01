@@ -26,6 +26,12 @@ const envSchema = z.object({
   // Origin the browser app is served from during development. In production the
   // request's own host is accepted as well, so this only matters locally.
   APP_ORIGIN: z.string().url().default("http://localhost:5173"),
+  // Shared secret a professor must supply to register. Leaving it unset (or empty)
+  // switches professor registration off.
+  PROFESSOR_SIGNUP_CODE: z.preprocess(
+    (value) => (value === "" ? undefined : value),
+    z.string().min(12, "PROFESSOR_SIGNUP_CODE must be at least 12 characters").optional(),
+  ),
   BCRYPT_ROUNDS: z.coerce.number().int().min(4).max(15).default(12),
 });
 

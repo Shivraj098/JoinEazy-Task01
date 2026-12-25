@@ -1,81 +1,89 @@
 # System design
 
-## Shape
+## Context
 
-A modular monolith: one React client, one Express API and one PostgreSQL database. The workload
-is small request and response traffic, so queues, caches and separate services would add
-operating cost without solving a problem.
+Two roles, a few hundred users per institution at most, and plain request and response traffic.
+Nothing is real time and there is no background work. A single Express application over one
+PostgreSQL database covers that, and is far easier to operate and debug than anything split
+apart. Modules are separated in code so that one could be moved out if load ever justified it.
 
 ```mermaid
 flowchart TD
-    Browser --> Static[React static build on Vercel]
-    Browser -->|/api| Fn[Express serverless function]
-    Fn --> MW[Helmet, JSON, cookies, origin check]
-    MW --> Auth[Authentication and role]
-    Auth --> Mod[auth, courses, groups, assignments, submissions, dashboard]
+    Browser -->|static files| CDN[Vercel static hosting]
+    Browser -->|/api| Fn[Express on a Vercel function]
+    Fn --> Edge[Security headers, body limit, cookies, origin check]
+    Edge --> Guard[Authentication and role]
+    Guard --> Mod[auth, courses, groups, assignments, submissions, dashboard]
     Mod --> DB[(Neon PostgreSQL)]
 ```
 
-Each module keeps its routes, request schemas and service together. Routes parse input and
-check access; services hold the rules.
+Running as a function means no state can live in process memory between requests. That rules
+out an in-memory rate limiter or cache, and nothing here depends on one.
 
-## Request flow
+## Authorization
 
-1. The browser calls `/api` on its own origin with the session cookie.
-2. State-changing requests pass an origin check.
-3. The token is verified and the user is reloaded from the database, so a role change takes
-   effect immediately.
-4. Route middleware checks the role. The service or route then checks ownership or enrollment.
-5. Zod parses the input, the service runs, and errors are mapped to one envelope.
+Authorization happens in two layers. Route middleware checks the role. Every query for course
+data is then filtered by ownership or enrollment, using the filter in
+`courses/course-access.ts`. A professor asking for another professor's course gets the same 404
+as a course that does not exist, so identifiers cannot be probed.
 
-## Authentication and authorization
+The token carries the user ID, and the user row is reloaded on each request. The extra read buys
+immediate effect for role changes and deleted accounts, which a token alone cannot give.
 
-| Concern           | Approach                                                                              |
-| ----------------- | ------------------------------------------------------------------------------------- |
-| Session           | Signed JWT in an HttpOnly, SameSite cookie, secure in production                      |
-| Passwords         | bcrypt                                                                                |
-| Roles             | Assigned by the server: student registration, professor registration, or seed         |
-| Professor sign-up | Shared access code compared in constant time                                          |
-| Sign-in screens   | The chosen screen never grants a role; a mismatch is refused after the password check |
-| Ownership         | Every course query is filtered by owner or enrollment                                 |
-| Probing           | Missing and forbidden records both return 404                                         |
+Roles are assigned by the server from the path the account was created through. No endpoint
+accepts a role from the client; request schemas are strict and reject unknown fields. The sign-in
+screen sends which side the user chose, only so that a student on the professor screen gets a
+clear message. It is checked after the password and grants nothing.
 
-## Submission flow
+## Cross-site requests
+
+The session cookie is HttpOnly and SameSite=Lax. State-changing requests must also carry either
+no Origin header or one matching the request host or the configured development origin. Client
+and API share an origin in production, so no CORS policy is needed.
+
+## Acknowledging a submission
 
 ```mermaid
 sequenceDiagram
-    participant L as Student or group leader
+    participant S as Student or leader
     participant A as API
-    participant D as Database
-    L->>A: POST /assignments/:id/acknowledge
-    A->>D: Serializable transaction: enrollment, audience, leadership
-    A->>D: Find or create the submission
-    D-->>A: One row per student or group
-    A-->>L: Result (201 new, 200 already recorded)
+    participant D as PostgreSQL
+    S->>A: POST /assignments/:id/acknowledge
+    A->>D: Begin serializable transaction
+    A->>D: Check enrollment, audience and leadership
+    A->>D: Return the existing row or insert one
+    D-->>A: Commit
+    A-->>S: 201 created or 200 already recorded
 ```
 
-A repeated or concurrent request finds the existing row. The two-step "Yes, I have submitted"
-then "Confirm submission" is a client interaction that sends one request.
+Double clicks, retries and two tabs are all ordinary here, so the endpoint is idempotent. If two
+transactions collide, the loser is run once more and finds the winner's row. A unique index
+backs this up independently of the application code.
 
-## Derived status
+## Status is computed, never stored
 
-Nothing stores a status or percentage. `submissions/recipients.ts` works out who owes an
-assignment and `submissions/status.ts` derives each state from the deadline and the
-acknowledgment time. Student pages, monitoring and dashboards all use these two, so their
-numbers agree.
+A stored status goes stale the moment a deadline passes unless something comes along to update
+it. Status is derived on read from the deadline and the acknowledgment time
+(`submissions/status.ts`), and the set of people or groups who owe an assignment is derived in
+`submissions/recipients.ts`. Student screens, monitoring and dashboards all go through both, so
+their figures cannot disagree.
+
+The cost is that dashboards aggregate in application code. Query count stays constant as courses
+grow, but row count does not. Past a few thousand students per professor, move the aggregation
+into SQL and paginate the monitoring list.
 
 ## Client
 
-Route-level pages under `features/`, shared controls under `components/`, one typed API client
-and a small `useResource` hook for loading, error and reload. Role guards improve navigation;
-the API remains the security boundary.
+Screens live under `features/`, shared controls under `components/`. There is one API client and
+one small data hook covering loading, error and reload. A state library would be more machinery
+than this needs. Route guards exist for navigation; the API is the security boundary.
 
-## Trade-offs
+## Failure modes worth knowing
 
-- **Dashboard figures are computed per request** from a bounded number of queries. This is right
-  for class-sized data; larger institutions would need pagination and SQL aggregation.
-- **No rate limiting.** An in-memory limiter is unreliable across serverless instances.
-- **No refresh tokens or revocation list.** Sessions are short-lived and signing out clears the
-  cookie.
-- **No OneDrive integration.** The brief asks for a link and an acknowledgment, so the
-  application cannot verify that a file was uploaded.
+A missing or malformed environment variable stops the function at startup, so every API route
+fails together. Check the function log first.
+
+Code deployed ahead of its migrations fails on the first query that touches a new column.
+`/api/health/ready` only proves the database is reachable, not that the schema is current.
+
+Neon suspends idle compute. The first request afterwards is slow, and the sign-in screen says so.

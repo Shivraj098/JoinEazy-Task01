@@ -17,9 +17,15 @@ const password = z
     message: "Password must be at most 72 bytes",
   });
 
+const name = z
+  .string()
+  .trim()
+  .min(2, "Name must be at least 2 characters")
+  .max(100, "Name is too long");
+
 // Strict: unknown keys such as `role` are rejected rather than silently ignored.
 export const registerSchema = z.strictObject({
-  name: z.string().trim().min(2, "Name must be at least 2 characters").max(100, "Name is too long"),
+  name,
   email,
   studentId: z
     .string()
@@ -30,10 +36,21 @@ export const registerSchema = z.strictObject({
   password,
 });
 
+export const professorRegisterSchema = z.strictObject({
+  name,
+  email,
+  password,
+  accessCode: z.string().trim().min(1, "Access code is required").max(200),
+});
+
 export const loginSchema = z.strictObject({
   email,
   password: z.string().min(1, "Password is required"),
+  // Which sign-in screen was used. It never grants a role; it only lets the
+  // server reject an account that belongs on the other screen.
+  portal: z.enum(["STUDENT", "PROFESSOR"]).optional(),
 });
 
 export type RegisterInput = z.output<typeof registerSchema>;
+export type ProfessorRegisterInput = z.output<typeof professorRegisterSchema>;
 export type LoginInput = z.output<typeof loginSchema>;
