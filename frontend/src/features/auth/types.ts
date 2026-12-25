@@ -1,4 +1,5 @@
-export type Role = "STUDENT" | "ADMIN";
+export type Role = "STUDENT" | "PROFESSOR" | "ADMIN";
+export type Portal = "STUDENT" | "PROFESSOR";
 
 export interface AuthUser {
   id: string;
@@ -6,8 +7,4 @@ export interface AuthUser {
   email: string;
   studentId: string | null;
   role: Role;
-}
-
-export function homePathFor(role: Role): string {
-  return role === "ADMIN" ? "/admin" : "/student";
 }

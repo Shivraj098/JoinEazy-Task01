@@ -8,20 +8,13 @@ import {
   type ReactNode,
 } from "react";
 import { api } from "../../lib/api";
-import type { AuthUser } from "./types";
-
-interface RegisterInput {
-  name: string;
-  email: string;
-  studentId: string;
-  password: string;
-}
+import type { AuthUser, Portal } from "./types";
 
 interface AuthContextValue {
   user: AuthUser | null;
   loading: boolean;
-  login: (email: string, password: string) => Promise<AuthUser>;
-  register: (input: RegisterInput) => Promise<AuthUser>;
+  login: (email: string, password: string, portal: Portal) => Promise<void>;
+  register: (portal: Portal, input: Record<string, string>) => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -50,16 +43,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const login = useCallback(async (email: string, password: string) => {
-    const data = await api.post<{ user: AuthUser }>("/auth/login", { email, password });
+  const login = useCallback(async (email: string, password: string, portal: Portal) => {
+    const data = await api.post<{ user: AuthUser }>("/auth/login", { email, password, portal });
     setUser(data.user);
-    return data.user;
   }, []);
 
-  const register = useCallback(async (input: RegisterInput) => {
-    const data = await api.post<{ user: AuthUser }>("/auth/register", input);
+  const register = useCallback(async (portal: Portal, input: Record<string, string>) => {
+    const path = portal === "STUDENT" ? "/auth/register" : "/auth/register/professor";
+    const data = await api.post<{ user: AuthUser }>(path, input);
     setUser(data.user);
-    return data.user;
   }, []);
 
   const logout = useCallback(async () => {

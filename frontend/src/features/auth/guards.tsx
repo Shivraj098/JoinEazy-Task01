@@ -1,39 +1,22 @@
-import type { ReactNode } from "react";
-import { Navigate, Outlet, useLocation } from "react-router";
+import { Navigate, Outlet } from "react-router";
+import { Loading } from "../../components/ui";
 import { useAuth } from "./AuthContext";
-import { homePathFor, type Role } from "./types";
 
-function FullPageMessage({ children }: { children: ReactNode }) {
-  return (
-    <div className="flex min-h-screen items-center justify-center px-4 text-slate-600">
-      <p role="status">{children}</p>
-    </div>
-  );
-}
+const Checking = () => (
+  <div className="mx-auto max-w-3xl p-6">
+    <Loading label="Checking your session" />
+  </div>
+);
 
-/** Renders children only for a signed-in user with the given role. */
-export function RequireRole({ role, children }: { role: Role; children: ReactNode }) {
+export function RequireAuth() {
   const { user, loading } = useAuth();
-  const location = useLocation();
-
-  if (loading) return <FullPageMessage>Loading…</FullPageMessage>;
-  if (!user) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
-  if (user.role !== role) return <Navigate to={homePathFor(user.role)} replace />;
-  return children;
+  if (loading) return <Checking />;
+  return user ? <Outlet /> : <Navigate to="/login" replace />;
 }
 
-/** Login and registration are only for signed-out visitors. */
+/** Sign-in and registration are only for signed-out visitors. */
 export function GuestOnly() {
   const { user, loading } = useAuth();
-
-  if (loading) return <FullPageMessage>Loading…</FullPageMessage>;
-  if (user) return <Navigate to={homePathFor(user.role)} replace />;
-  return <Outlet />;
-}
-
-export function HomeRedirect() {
-  const { user, loading } = useAuth();
-
-  if (loading) return <FullPageMessage>Loading…</FullPageMessage>;
-  return <Navigate to={user ? homePathFor(user.role) : "/login"} replace />;
+  if (loading) return <Checking />;
+  return user ? <Navigate to="/" replace /> : <Outlet />;
 }
