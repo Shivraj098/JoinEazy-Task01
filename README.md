@@ -2,7 +2,10 @@
 
 **Coursework coordination for professors, students, and group submissions.**
 
-JoinEazy provides a shared workflow for creating courses, publishing assignments, organizing student groups, and recording submission acknowledgements. It keeps assignment files in OneDrive and tracks the acknowledgement in the application rather than copying uploaded files into its own storage.
+JoinEazy provides a shared workflow for creating courses, publishing
+assignments, organizing student groups, and recording submission
+acknowledgements. Assignment files remain in OneDrive; JoinEazy records the
+acknowledgement rather than copying files into its own storage.
 
 **Live application:** https://joineazy-task01.vercel.app  
 **Repository:** https://github.com/Shivraj098/JoinEazy-Task01  
@@ -10,12 +13,17 @@ JoinEazy provides a shared workflow for creating courses, publishing assignments
 
 ## Overview
 
-JoinEazy is designed around two day-to-day roles:
+JoinEazy supports two primary roles:
 
-- **Professors** create courses, enrol students, create assignments, target a whole course or selected groups, and monitor acknowledgements.
-- **Students** join courses, form groups, view assignment deadlines, and acknowledge individual or group submissions.
+- **Professors** create courses, enrol students, create assignments, target a
+  whole course or selected groups, and monitor acknowledgements.
+- **Students** join courses, form groups, view assignment deadlines, and
+  acknowledge individual or group submissions.
 
-The application records that a student or group representative has acknowledged an assignment. It does not upload or verify the underlying file in OneDrive; that distinction is deliberate and should remain clear to users.
+The application records that a student or group representative has
+acknowledged an assignment. It does not upload or verify the underlying file
+in OneDrive. This distinction is important: the product tracks submission
+acknowledgement, not file receipt or file correctness.
 
 ## Key workflows
 
@@ -30,7 +38,9 @@ The application records that a student or group representative has acknowledged 
 
 ## Architecture
 
-The repository is an npm-workspaces monorepo with a React/Vite client and an Express API. Prisma models the PostgreSQL data and the API enforces role and course boundaries.
+The repository is an npm-workspaces monorepo with a React/Vite client and an
+Express API. Prisma models the PostgreSQL data and the API enforces role and
+course boundaries.
 
 ```mermaid
 flowchart TD
@@ -46,39 +56,46 @@ flowchart TD
 
 ### Data model notes
 
-The schema separates users, courses, enrolments, groups, assignments, assignment-group targeting, and submission records. Composite uniqueness constraints prevent duplicate course membership and duplicate acknowledgements for the same assignment/student or assignment/group. The schema also links group membership to course enrolment so a user cannot be represented as a member of a group outside the corresponding course enrolment.
+The schema separates users, courses, enrolments, groups, assignments,
+assignment-group targeting, and submission records.
+
+Composite uniqueness constraints prevent duplicate course membership and
+duplicate acknowledgements for the same assignment/student or assignment/
+group. The schema also links group membership to course enrolment so a user
+cannot be represented as a member of a group outside the corresponding course
+enrolment.
 
 ### Important design decisions
 
-- **Acknowledgement rather than file upload.** OneDrive remains the file storage and permission boundary. JoinEazy records acknowledgement metadata, not evidence that a file exists or is correct.
-- **Group leader as submission actor.** A group submission is recorded once for the group, with the leader identified as the actor.
-- **Explicit roles.** Student, professor, and administrator roles are distinct in the data model and route authorization.
-- **Course-scoped organization.** Courses are the boundary for enrolment, groups, assignments, and monitoring.
+- **Acknowledgement rather than file upload.** OneDrive remains the file
+  storage and permission boundary. JoinEazy records acknowledgement metadata,
+  not evidence that a file exists or is correct.
+- **Group leader as submission actor.** A group submission is recorded once
+  for the group, with the leader identified as the actor.
+- **Explicit roles.** Student, professor, and administrator roles are distinct
+  in the data model and route authorization.
+- **Course-scoped organization.** Courses are the boundary for enrolment,
+  groups, assignments, and monitoring.
 
 ## Technology
 
-| Area | Technologies |
-|---|---|
-| Frontend | React 19, Vite, React Router, Tailwind CSS 4 |
-| Backend | Node.js, Express 5 |
-| Database and ORM | PostgreSQL, Prisma 7 |
-| Validation and authentication | Zod, JWT, HttpOnly cookies, bcryptjs |
-| Testing | Vitest, Supertest |
-| Infrastructure | Docker Compose, Vercel |
+- **Frontend:** React 19, Vite, React Router, Tailwind CSS 4.
+- **Backend:** Node.js, Express 5.
+- **Database and ORM:** PostgreSQL, Prisma 7.
+- **Validation and authentication:** Zod, JWT, HttpOnly cookies, bcryptjs.
+- **Testing:** Vitest, Supertest.
+- **Infrastructure:** Docker Compose, Vercel.
 
 ## Screenshots
 
-| Sign in | Student dashboard |
-|---|---|
-| ![Sign in](docs/screenshots/login.png) | ![Student dashboard](docs/screenshots/student-dashboard.png) |
-
-| Course view | Group acknowledgement |
-|---|---|
-| ![Course view](docs/screenshots/student-course.png) | ![Group acknowledgement](docs/screenshots/group-acknowledged.png) |
-
-| Professor dashboard | Submission monitoring |
-|---|---|
-| ![Professor dashboard](docs/screenshots/professor-dashboard.png) | ![Submission monitoring](docs/screenshots/submission-monitoring.png) |
+- Sign in: [login](docs/screenshots/login.png)
+- Student dashboard: [student dashboard](docs/screenshots/student-dashboard.png)
+- Course view: [student course](docs/screenshots/student-course.png)
+- Group acknowledgement: [group acknowledged](docs/screenshots/group-acknowledged.png)
+- Professor dashboard: [professor dashboard](docs/screenshots/professor-dashboard.png)
+- Submission monitoring: [monitoring view](docs/screenshots/submission-monitoring.png)
+- Assignment creation: [assignment form](docs/screenshots/assignment-form.png)
+- Mobile layout: [mobile assignment](docs/screenshots/mobile-assignment.png)
 
 ## Getting started
 
@@ -87,7 +104,7 @@ The schema separates users, courses, enrolments, groups, assignments, assignment
 - Node.js 22.x
 - npm
 - Docker Desktop with Docker Compose
-- A PostgreSQL database for local development or an externally hosted database
+- PostgreSQL, provided locally by the Compose configuration or externally
 
 ### Install dependencies
 
@@ -96,7 +113,8 @@ npm install
 Copy-Item .env.example .env
 ```
 
-Fill in the environment values, then start the local database and apply the schema:
+Fill in the environment values, then start the local database and apply the
+schema:
 
 ```bash
 npm run db:up
@@ -111,7 +129,8 @@ npm run dev:backend
 npm run dev:frontend
 ```
 
-The frontend is served by Vite (normally http://localhost:5173). The API runs on the configured backend port.
+The frontend is served by Vite (normally http://localhost:5173). The API runs
+on the configured backend port.
 
 To run the complete stack through Docker Compose:
 
@@ -121,13 +140,14 @@ docker compose up --build
 
 ### Configuration
 
-See [.env.example](.env.example) for the canonical variable list. Important configuration includes:
+See [.env.example](.env.example) for the canonical variable list. Important
+configuration includes:
 
 - `DATABASE_URL` and `DIRECT_URL` for runtime and migration connections.
 - `JWT_SECRET` and `AUTH_COOKIE_NAME` for session configuration.
 - `PROFESSOR_SIGNUP_CODE` for controlled professor onboarding.
 - `APP_ORIGIN` for local frontend origin and cookie/CORS behavior.
-- `ADMIN_NAME`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD` for the local seed operation.
+- `ADMIN_NAME`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD` for local seeding.
 
 Use unique secrets and do not use seed credentials in a deployed environment.
 
@@ -142,7 +162,9 @@ npm run build -w backend
 npm run build
 ```
 
-The backend test suite uses Vitest and Supertest. The README notes that database behavior is mocked in automated tests, so migration and SQL changes should also be exercised against a real PostgreSQL instance.
+The backend test suite uses Vitest and Supertest. The README notes that
+database behavior is mocked in automated tests, so migration and SQL changes
+should also be exercised against a real PostgreSQL instance.
 
 ## Repository layout
 
@@ -159,11 +181,16 @@ docs/                System and database design notes
 
 ## Deployment
 
-The application is deployed at https://joineazy-task01.vercel.app. Configure the Vercel environment variables and PostgreSQL connection settings before redeploying. The deployment URL is not evidence that every OneDrive or database integration has been independently exercised.
+The application is deployed at https://joineazy-task01.vercel.app. Configure
+the Vercel environment variables and PostgreSQL connection settings before
+redeploying. The deployment URL is not evidence that every OneDrive or
+database integration has been independently exercised.
 
 ## Scope and limitations
 
-JoinEazy stores acknowledgement records and OneDrive links. It does not process file uploads or verify file contents. The automated tests do not replace integration testing against a real PostgreSQL deployment.
+JoinEazy stores acknowledgement records and OneDrive links. It does not
+process file uploads or verify file contents. Automated tests do not replace
+integration testing against a real PostgreSQL instance.
 
 ## License
 
