@@ -91,7 +91,7 @@ The schema separates users, courses, enrolments, groups, assignments, assignment
 
 ### Install dependencies
 
-```bash
+```powershell
 npm install
 Copy-Item .env.example .env
 ```
@@ -138,6 +138,7 @@ npm run typecheck
 npm run lint
 npm run format:check
 npm test
+npm run build -w backend
 npm run build
 ```
 
