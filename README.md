@@ -1,114 +1,139 @@
-# Joineazy
+# JoinEazy
 
-Coursework management for two audiences. Professors run courses, publish assignments and see who
-has submitted. Students join courses, form groups and record their submissions.
+**Coursework coordination for professors, students, and group submissions.**
 
-Files never pass through this application. Each assignment carries a OneDrive link, students
-upload there, and Joineazy records the acknowledgment. That keeps storage, virus scanning and
-file permissions with OneDrive, at the cost of not being able to prove an upload happened.
+JoinEazy provides a shared workflow for creating courses, publishing assignments, organizing student groups, and recording submission acknowledgements. It keeps assignment files in OneDrive and tracks the acknowledgement in the application rather than copying uploaded files into its own storage.
 
-Live at <https://joineazy-task01.vercel.app/>.
+**Live application:** https://joineazy-task01.vercel.app  
+**Repository:** https://github.com/Shivraj098/JoinEazy-Task01  
+**Demo walkthrough:** https://www.loom.com/share/c5164d9a91594793b8ef39a511647a89
 
-## What it does
+## Overview
 
-A student signs up with their institutional ID and joins courses by code. Inside a course they
-see each assignment with its deadline and status. Individual work is acknowledged by the student.
-Group work is acknowledged once, by the group leader, and applies to every member.
+JoinEazy is designed around two day-to-day roles:
 
-A professor signs up with an access code issued by whoever operates the deployment. They create
-courses, share the join code (or add students by email or ID), publish assignments to the whole
-course or to selected groups, and filter submissions by status. A professor sees only their own
-courses. An administrator, created by the seed script, sees all of them.
+- **Professors** create courses, enrol students, create assignments, target a whole course or selected groups, and monitor acknowledgements.
+- **Students** join courses, form groups, view assignment deadlines, and acknowledge individual or group submissions.
 
-## Screens
+The application records that a student or group representative has acknowledged an assignment. It does not upload or verify the underlying file in OneDrive; that distinction is deliberate and should remain clear to users.
 
-| Sign in                                | Student dashboard                                            |
-| -------------------------------------- | ------------------------------------------------------------ |
+## Key workflows
+
+- Student registration using email and an institutional student ID.
+- Professor registration guarded by a deployment-managed access code.
+- Course creation, join-code enrolment, and staff-managed student additions.
+- Group creation, membership, and leader assignment.
+- Assignment targeting to all students or selected groups.
+- Individual acknowledgements and group acknowledgements by the group leader.
+- Submission monitoring with status and overdue visibility.
+- Administrator access to course oversight.
+
+## Architecture
+
+The repository is an npm-workspaces monorepo with a React/Vite client and an Express API. Prisma models the PostgreSQL data and the API enforces role and course boundaries.
+
+```mermaid
+flowchart TD
+  B[Browser] --> FE[React and Vite frontend]
+  FE --> API[Express API]
+  API --> AUTH[Authentication and role checks]
+  API --> SERVICES[Course, group and assignment services]
+  SERVICES --> PRISMA[Prisma ORM]
+  PRISMA --> DB[(PostgreSQL)]
+  STUDENT[Student] --> OD[OneDrive assignment link]
+  API --> ACK[Submission acknowledgement records]
+```
+
+### Data model notes
+
+The schema separates users, courses, enrolments, groups, assignments, assignment-group targeting, and submission records. Composite uniqueness constraints prevent duplicate course membership and duplicate acknowledgements for the same assignment/student or assignment/group. The schema also links group membership to course enrolment so a user cannot be represented as a member of a group outside the corresponding course enrolment.
+
+### Important design decisions
+
+- **Acknowledgement rather than file upload.** OneDrive remains the file storage and permission boundary. JoinEazy records acknowledgement metadata, not evidence that a file exists or is correct.
+- **Group leader as submission actor.** A group submission is recorded once for the group, with the leader identified as the actor.
+- **Explicit roles.** Student, professor, and administrator roles are distinct in the data model and route authorization.
+- **Course-scoped organization.** Courses are the boundary for enrolment, groups, assignments, and monitoring.
+
+## Technology
+
+| Area | Technologies |
+|---|---|
+| Frontend | React 19, Vite, React Router, Tailwind CSS 4 |
+| Backend | Node.js, Express 5 |
+| Database and ORM | PostgreSQL, Prisma 7 |
+| Validation and authentication | Zod, JWT, HttpOnly cookies, bcryptjs |
+| Testing | Vitest, Supertest |
+| Infrastructure | Docker Compose, Vercel |
+
+## Screenshots
+
+| Sign in | Student dashboard |
+|---|---|
 | ![Sign in](docs/screenshots/login.png) | ![Student dashboard](docs/screenshots/student-dashboard.png) |
 
-| Course view                                         | Group submission                                             |
-| --------------------------------------------------- | ------------------------------------------------------------ |
-| ![Course view](docs/screenshots/student-course.png) | ![Group submission](docs/screenshots/group-acknowledged.png) |
+| Course view | Group acknowledgement |
+|---|---|
+| ![Course view](docs/screenshots/student-course.png) | ![Group acknowledgement](docs/screenshots/group-acknowledged.png) |
 
-| Professor dashboard                                              | Submission monitoring                                     |
-| ---------------------------------------------------------------- | --------------------------------------------------------- |
-| ![Professor dashboard](docs/screenshots/professor-dashboard.png) | ![Monitoring](docs/screenshots/submission-monitoring.png) |
+| Professor dashboard | Submission monitoring |
+|---|---|
+| ![Professor dashboard](docs/screenshots/professor-dashboard.png) | ![Submission monitoring](docs/screenshots/submission-monitoring.png) |
 
-| New assignment                                          | Phone layout                                                                      |
-| ------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| ![New assignment](docs/screenshots/assignment-form.png) | <img src="docs/screenshots/mobile-assignment.png" alt="Phone layout" width="260"> |
+## Getting started
 
-## Interface decisions
+### Requirements
 
-The course is the unit both roles think in, so the home screen is a grid of courses and every
-other screen hangs off one of them.
+- Node.js 22.x
+- npm
+- Docker Desktop with Docker Compose
+- A PostgreSQL database for local development or an externally hosted database
 
-An assignment page answers three questions in order: what is asked, where to upload, and whether
-it is recorded. When a student cannot acknowledge, the panel says why (no group yet, or waiting
-for the leader) instead of showing a disabled button.
+### Install dependencies
 
-Acknowledgment cannot be undone, so it takes two deliberate steps.
-
-The monitoring bar draws one segment per student or group. A percentage says how far along a
-class is; the segments also show how many are still missing and how many are overdue.
-
-Status is always written out. Colour and icons repeat it but never carry it alone. Motion is
-limited to confirming a submission and is disabled for users who ask for reduced motion.
-
-## Stack
-
-React 19, Vite, React Router and Tailwind CSS 4 on the client. Node.js 22, Express 5, Zod and
-Prisma 7 on the server, with PostgreSQL. Sessions are JWTs in an HttpOnly cookie. Tests use
-Vitest and Supertest. Production runs on Vercel with a Neon database.
-
-## Running it
-
-Requires Node.js 22 and PostgreSQL. The Compose file provides one on port 5433.
-
-```powershell
+```bash
 npm install
 Copy-Item .env.example .env
 ```
 
-Fill in `.env`, then create the schema and the administrator:
+Fill in the environment values, then start the local database and apply the schema:
 
-```powershell
+```bash
 npm run db:up
 npm run db:deploy
 npm run db:seed
 ```
 
-Start the API and the client in separate terminals, then open <http://localhost:5173>.
+Start the API and frontend in separate terminals:
 
-```powershell
+```bash
 npm run dev:backend
-```
-
-```powershell
 npm run dev:frontend
 ```
 
-`docker compose up --build` runs the database, API and client together.
+The frontend is served by Vite (normally http://localhost:5173). The API runs on the configured backend port.
+
+To run the complete stack through Docker Compose:
+
+```bash
+docker compose up --build
+```
 
 ### Configuration
 
-| Variable                                      | Notes                                                                                                    |
-| --------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`                                | Runtime connection. Use the pooled string on Neon                                                        |
-| `DIRECT_URL`                                  | Direct connection for migrations and seeding                                                             |
-| `JWT_SECRET`                                  | At least 32 characters                                                                                   |
-| `PROFESSOR_SIGNUP_CODE`                       | At least 12 characters, or empty to close professor sign-up. A shorter value stops the API from starting |
-| `JWT_EXPIRES_IN_HOURS`                        | Defaults to 24                                                                                           |
-| `APP_ORIGIN`                                  | Client origin in local development                                                                       |
-| `AUTH_COOKIE_NAME`                            | Defaults to `joineazy_session`                                                                           |
-| `BCRYPT_ROUNDS`                               | Defaults to 12                                                                                           |
-| `ADMIN_NAME`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Read by the seed script only                                                                             |
+See [.env.example](.env.example) for the canonical variable list. Important configuration includes:
 
-### Checks
+- `DATABASE_URL` and `DIRECT_URL` for runtime and migration connections.
+- `JWT_SECRET` and `AUTH_COOKIE_NAME` for session configuration.
+- `PROFESSOR_SIGNUP_CODE` for controlled professor onboarding.
+- `APP_ORIGIN` for local frontend origin and cookie/CORS behavior.
+- `ADMIN_NAME`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD` for the local seed operation.
 
-CI runs these on every push, and the Vercel build repeats the type check.
+Use unique secrets and do not use seed credentials in a deployed environment.
 
-```powershell
+## Verification
+
+```bash
 npm run typecheck
 npm run lint
 npm run format:check
@@ -116,90 +141,29 @@ npm test
 npm run build
 ```
 
-The automated tests mock the database, so they cover rules and access control but not SQL.
-Exercise schema changes against a real PostgreSQL instance before releasing them.
+The backend test suite uses Vitest and Supertest. The README notes that database behavior is mocked in automated tests, so migration and SQL changes should also be exercised against a real PostgreSQL instance.
 
-## Code layout
+## Repository layout
 
 ```text
 api/                 Vercel function entry point
-backend/prisma/      Schema, migrations, seed
-backend/src/modules/ One folder per feature: routes, request schemas, service
-frontend/src/
-  components/        Shared controls and layout
-  features/          Screens, grouped by feature
-  lib/               API client, types, formatting
+backend/
+  prisma/            Schema, migrations and seed script
+  src/modules/       Feature modules, routes, schemas and services
+frontend/
+  src/components/    Shared interface components
+  src/features/      Role and workflow-oriented UI
+docs/                System and database design notes
 ```
 
-```mermaid
-flowchart TD
-    App --> AuthPage
-    App --> AppShell
-    AppShell --> DashboardPage --> CourseGrid
-    AppShell --> CoursePage
-    CoursePage --> StaffCourse
-    CoursePage --> StudentAssignmentList
-    CoursePage --> GroupPanel
-    AppShell --> AssignmentPage
-    AssignmentPage --> StaffAssignment
-    AssignmentPage --> StudentAssignmentDetail
-    AppShell --> AssignmentFormPage
-```
+## Deployment
 
-The reasoning behind the backend and the schema is in [system design](docs/SYSTEM_DESIGN.md) and
-[database design](docs/DATABASE_DESIGN.md).
+The application is deployed at https://joineazy-task01.vercel.app. Configure the Vercel environment variables and PostgreSQL connection settings before redeploying. The deployment URL is not evidence that every OneDrive or database integration has been independently exercised.
 
-## API
+## Scope and limitations
 
-All routes sit under `/api`. Responses are `{ "data": ... }` or
-`{ "error": { "code", "message", "details" } }`. "Staff" is the course's professor or an
-administrator.
+JoinEazy stores acknowledgement records and OneDrive links. It does not process file uploads or verify file contents. The automated tests do not replace integration testing against a real PostgreSQL deployment.
 
-| Method and path                                      | Who                | Purpose                     |
-| ---------------------------------------------------- | ------------------ | --------------------------- |
-| `GET /health`, `GET /health/ready`                   | Anyone             | Process and database checks |
-| `POST /auth/register`                                | Anyone             | Student sign-up             |
-| `POST /auth/register/professor`                      | Access code holder | Professor sign-up           |
-| `POST /auth/login`, `POST /auth/logout`              | Anyone             | Start or end a session      |
-| `GET /auth/me`                                       | Signed in          | Current user                |
-| `GET /dashboard`                                     | Signed in          | Course cards and totals     |
-| `GET /courses`, `GET /courses/:courseId`             | Member             | Read courses                |
-| `POST /courses`                                      | Professor, admin   | Create a course             |
-| `PATCH /courses/:courseId`                           | Staff              | Edit a course               |
-| `POST /courses/join`                                 | Student            | Join by code                |
-| `GET`, `POST /courses/:courseId/students`            | Staff              | Roster                      |
-| `GET`, `POST /courses/:courseId/group`               | Enrolled student   | Read or create own group    |
-| `GET /courses/:courseId/group/candidates?q=`         | Group leader       | Classmates without a group  |
-| `POST /courses/:courseId/group/members`              | Group leader       | Add a member                |
-| `GET /courses/:courseId/groups`                      | Staff              | All groups                  |
-| `GET /courses/:courseId/assignments`                 | Member             | List assignments            |
-| `POST /courses/:courseId/assignments`                | Staff              | Publish an assignment       |
-| `GET /assignments/:assignmentId`                     | Member             | Read one                    |
-| `PATCH /assignments/:assignmentId`                   | Staff              | Edit                        |
-| `GET /assignments/:assignmentId/submissions?status=` | Staff              | Monitor                     |
-| `POST /assignments/:assignmentId/acknowledge`        | Student            | Acknowledge. Idempotent     |
+## License
 
-`status` is one of `PENDING`, `OVERDUE`, `SUBMITTED` or `SUBMITTED_LATE`.
-
-## Releasing
-
-Vercel serves the client and runs the API as one function, which keeps the session cookie
-first-party. It does **not** apply database migrations. A release that changes the schema needs
-them applied first:
-
-1. Create a Neon branch of production as a restore point.
-2. Point `DIRECT_URL` at production and run `npm run db:deploy`.
-3. Confirm `PROFESSOR_SIGNUP_CODE`, `JWT_SECRET` and `DATABASE_URL` are set in Vercel. Preview
-   deployments should use a separate database.
-4. Deploy, check `/api/health/ready`, and sign in once as each role.
-
-The migration that introduces courses needs an administrator account if the database already
-holds students or assignments. It assigns that data to a course called "Round 1 Coursework".
-
-## Not handled yet
-
-Students cannot be removed from a course or group, and courses and assignments cannot be
-deleted. Someone who joins a group after it has acknowledged is covered by that acknowledgment.
-Sign-in and sign-up are not rate limited, which matters most for the professor access code: use
-a long random value and rotate it if it leaks. Student IDs are not checked against any
-institutional registry.
+No license file is currently present in this repository.
